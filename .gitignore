@@ -1,0 +1,5 @@
+.pi/
+.direnv/
+/result
+/result-*
+/RepFarmer*.zip
