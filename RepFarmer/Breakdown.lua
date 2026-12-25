@@ -110,13 +110,9 @@ end
 -- Charge only the remaining quantities, combining shared items before quoting
 -- so a craft batch can cover more than one delivery.
 function R.TrackingBreakdown(jobs, market, faction)
-    local costs, rewards, needed, ids = {}, {}, {}, {}
+    local costs, rewards = {}, {}
+    local needed, need = R.NewShortages()
     local rep, coin, favor, sealed = 0, 0, 0, 0
-    local function need(id, count)
-        if count == 0 then return end
-        if not needed[id] then ids[#ids + 1] = id end
-        needed[id] = (needed[id] or 0) + count
-    end
     for _, job in ipairs(jobs) do
         if job.entry then
             local w = job.entry
@@ -148,11 +144,12 @@ function R.TrackingBreakdown(jobs, market, faction)
     end
     if sealed > 0 then item(rewards, sealed .. "x Sealed Crate", "? Favor") end
     local total = 0
-    for _, id in ipairs(ids) do
-        local offer = market.quote(id, needed[id])
+    for _, missing in ipairs(needed) do
+        local offer = market.quote(missing.id, missing.count)
         component(costs, offer)
         total = total and offer.cost and total + offer.cost
     end
     if #costs == 0 then item(costs, "All supplies in bags", money(0)) end
-    return statement(costs, rewards, total, coin, rep, favor, sealed > 0)
+    local lines, amount = statement(costs, rewards, total, coin, rep, favor, sealed > 0)
+    return lines, amount, needed
 end

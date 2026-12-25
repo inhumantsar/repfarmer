@@ -89,6 +89,7 @@ end
 function client.reset()
     client.bags, client.quests, client.done = {}, {}, {}
     client.prices, client.vendor, client.search = {}, {}, nil
+    client.searches = 0
     client.open, client.faction, client.level = false, "Horde", 60
 end
 client.reset()
@@ -113,8 +114,24 @@ Auctionator = { API = { v1 = {
     MultiSearchAdvanced = function(caller, terms)
         assert(client.open and caller == "RepFarmer")
         client.search = terms
+        client.searches = client.searches + 1
+        if #terms > 0 then client.shoppingEvent("SearchStart") end
     end,
 } } }
+
+Auctionator.Shopping = { Tab = { Events = { SearchStart = "shopping start", SearchEnd = "shopping end" } } }
+Auctionator.EventBus = { listeners = {} }
+function Auctionator.EventBus:Register(listener, events)
+    for _, event in ipairs(events) do
+        assert(not self.listeners[event], "duplicate search listener")
+        self.listeners[event] = listener
+    end
+end
+function client.shoppingEvent(name)
+    local event = Auctionator.Shopping.Tab.Events[name]
+    local listener = Auctionator.EventBus.listeners[event]
+    if listener then listener:ReceiveEvent(event) end
+end
 
 local R = {}
 for file in io.lines("RepFarmer/RepFarmer.toc") do

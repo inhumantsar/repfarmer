@@ -32,6 +32,22 @@ test("catalog integrity, rewards and unique quest starters", function()
     end
 end)
 
+local function writPage()
+    local first, last, bottom
+    local _, groups = explore(false)
+    for _, widget in ipairs(c.frames) do
+        local line = widget.line
+        if widget:IsVisible() and line then
+            assert(line.heading and line.zone and line.title:find("PlusButton"))
+            assert(not last or line.ordinal == last + 1)
+            first = first or line.ordinal
+            last, bottom = line.ordinal + #groups[line.zone] - 1, widget
+        end
+    end
+    assert(c.find(first .. " - " .. last .. " / 150"))
+    return first, last, bottom
+end
+
 local function three()
     c.bags = { [264016] = 1, [264043] = 1, [264052] = 1, [3390] = 1, [7371] = 1 }
 end
@@ -57,7 +73,7 @@ test("partial stack, quest and bag deduplication, one-time completion", function
     assert(#plan().missing == 2 and plan().missing[1].id == 264037)
     c.done[94237] = true
     assert(plan().writs == 0 and #explore(false) == 149)
-    assert(explore(false, "", "Name", true)[150].done)
+    assert(explore(false, "Wetlands", "Name", true)[5].done)
 end)
 
 test("different customers in one zone, object delivery, level and sealed reminders", function()
@@ -72,7 +88,7 @@ end)
 test("estimated net cost, unknown prices, filters and sorting", function()
     c.prices = { [264016] = 3000, [3390] = 1000, [264037] = 2000, [8069] = 55 }
     local rows = explore(false)
-    assert(rows[1].rate == -4000 / 175 and rows[2].total == 13000)
+    assert(rows[1].rate == -4000 / 175 and rows[6].total == 13000)
     assert(rows[3].rate == nil and explore(false, "", "Price")[1].entry.id == 264037)
     assert(#explore(false, "zIZ fizziks") == 5 and #explore(false, "artisan") == 45)
     assert(#explore(false, "%[") == 0)
@@ -133,6 +149,7 @@ test("window actions, live bag updates and AH handoff", function()
     SlashCmdList.REPFARMER("track")
     assert(c.find("Get 1 x Red Woolen Boots") and c.find("Travel to Stonetalon Mountains"))
     assert(not c.find("Buy..."))
+    assert(not c.find("Buy All"))
     c.open = true
     c.fire("AUCTION_HOUSE_SHOW")
     c.flush()
@@ -146,12 +163,15 @@ test("window actions, live bag updates and AH handoff", function()
     assert(#c.timers == 1)
     c.flush()
     assert(not c.find("Buy...") and c.find("3 / 3 supplied"))
+    assert(not c.find("Buy All"))
     c.open = false
     c.fire("AUCTION_HOUSE_CLOSED")
     c.flush()
     c.find("Explore"):Click()
+    local first, last = writPage()
+    assert(first == 1 and last > 9)
     c.find("Next"):Click()
-    assert(c.find("10 - 18 / 150"))
+    assert(writPage() == last + 1)
     c.find("Merchant's Favor"):Click()
     assert(c.find("1 - 9 / 30"))
     SlashCmdList.REPFARMER("")
@@ -209,6 +229,7 @@ test("mixed shopping list uses remaining quantities and localized names", functi
     c.fire("AUCTION_HOUSE_CLOSED")
     c.flush()
     assert(not c.find("Shop missing") and not c.find("Buy..."))
+    assert(not c.find("Buy All"))
     c.done[94216], c.done[94237] = true, true
     c.fire("QUEST_TURNED_IN")
     c.flush()
@@ -241,6 +262,14 @@ local function visibleRow(key)
             return widget
         end
     end
+end
+
+local function zoneHeader(name)
+    for _, widget in ipairs(c.frames) do
+        local line = widget.line
+        if widget:IsVisible() and line and line.heading and line.zone == name then return widget end
+    end
+    error("missing zone header: " .. name)
 end
 
 -- Keep monetary expectations legible while checking the exact WoW textures.
@@ -279,6 +308,7 @@ test("click reveals writ costs, pouch, reputation, profit and shopping remains i
     c.open = true
     SlashCmdList.REPFARMER("explore")
     if c.find("Writs").enabled then c.find("Writs"):Click() end
+    zoneHeader("Stonetalon Mountains"):Click()
     visibleRow(264016):Click()
     assert(not c.search)
     checkDetail("Craftsman's Writ: Elixir of Lesser Agility", "30s")
@@ -290,12 +320,14 @@ test("click reveals writ costs, pouch, reputation, profit and shopping remains i
     checkAmount(264016, "+40s (+23c / rep)")
     visibleRow(264016).buy:Click()
     assert(#c.search == 2 and c.find("Costs"))
+    visibleRow(264016):Click()
+    zoneHeader("Wetlands"):Click()
     visibleRow(264037):Click()
     assert(not c.find("1x Elixir of Lesser Agility"))
     checkDetail("200x Crafted Solid Shot", "1g 10s")
     checkAmount(264037, "-50s (-29c / rep)")
     visibleRow(264037):Click()
-    assert(not c.find("1x Coin Pouch") and c.find("1 - 9 / 150"))
+    assert(not c.find("1x Coin Pouch") and visibleRow(264037))
 end)
 
 test("expanded recipe follows its order across refresh and repricing", function()
@@ -320,12 +352,14 @@ test("expanded recipe follows its order across refresh and repricing", function(
 end)
 
 test("bottom row reveals unknowns, pagination and tab changes clear unrelated details", function()
-    R.Refresh(true)
-    local ninth = explore(false)[9].entry.id
-    visibleRow(ninth):Click()
+    SlashCmdList.REPFARMER("explore")
+    local _, last, header = writPage()
+    local bottom = explore(false)[last].entry.id
+    header:Click()
+    visibleRow(bottom):Click()
     checkDetail("Costs", "?")
-    checkAmount(ninth, "? (? / rep)")
-    assert(visibleRow(ninth))
+    checkAmount(bottom, "? (? / rep)")
+    assert(visibleRow(bottom))
     c.find("Next"):Click()
     assert(not c.find("1x Coin Pouch"))
     c.find("Prev"):Click()
@@ -395,6 +429,60 @@ test("tracked crate quantities and mixed missing items count each reward once", 
     SlashCmdList.REPFARMER("")
 end)
 
+local function buyAll(row)
+    assert(row.buy:IsVisible() and row.buy:GetText() == "Buy All", row.line.title)
+    c.search = nil
+    row.buy:Click()
+    local result = {}
+    for _, term in ipairs(assert(c.search)) do
+        assert(term.isExact and not result[term.searchString])
+        result[term.searchString] = term.quantity
+    end
+    return result, #c.search
+end
+
+test("Buy All scopes writ shortages to each parent without expanding the row", function()
+    three()
+    c.bags[3390] = nil
+    c.quests[94237], c.bags[8069] = true, 123
+    c.open = true
+    SlashCmdList.REPFARMER("track")
+    assert(not c.search)
+    local all, count = buyAll(c.find("Get missing items").parent)
+    assert(count == 4 and all[R.Name(8069)] == 77 and all[R.Name(264037)] == 1)
+    local zone, zoneCount = buyAll(c.find("Travel to Wetlands").parent)
+    assert(zoneCount == 2 and zone[R.Name(8069)] == 77 and zone[R.Name(264037)] == 1)
+    local stop, stopCount = buyAll(visibleRow("Stonetalon Mountains/Ziz Fizziks"))
+    assert(stopCount == 2 and stop[R.Name(3390)] == 1 and stop[R.Name(4313)] == 1)
+    assert(not c.find("Costs"))
+    SlashCmdList.REPFARMER("")
+end)
+
+test("Buy All combines shared shortages and respects writ priority as bags change", function()
+    c.bags = { [264085] = 1, [248710] = 2, [248765] = 1 }
+    c.prices[10560], c.open = 50, true
+    SlashCmdList.REPFARMER("track")
+    local function triggers(row, quantity)
+        local items, count = buyAll(row)
+        assert(count == 1 and items[R.Name(10560)] == quantity)
+    end
+    triggers(c.find("Get missing items").parent, 25)
+    triggers(c.find("Fill your Waylaid Crates").parent, 24)
+    triggers(c.find("Travel to Moonglade").parent, 1)
+    triggers(visibleRow("The Barrens/Dokimi"), 24)
+    c.bags[10560] = 13
+    c.fire("BAG_UPDATE_DELAYED")
+    c.flush()
+    assert(not c.find("Travel to Moonglade").parent.buy:IsShown())
+    triggers(c.find("Fill your Waylaid Crates").parent, 12)
+    triggers(c.find("Travel to The Barrens").parent, 12)
+    c.bags[10560] = 25
+    c.fire("BAG_UPDATE_DELAYED")
+    c.flush()
+    assert(not c.find("Buy All"))
+    SlashCmdList.REPFARMER("")
+end)
+
 test("long breakdown scrolls through all costs and collapses from the last detail", function()
     for _, crate in ipairs(R.crates) do c.bags[crate.id] = 1 end
     SlashCmdList.REPFARMER("track")
@@ -425,11 +513,12 @@ test("sealed writ and completed order cannot promise a repeat reward", function(
     visibleRow("prepare262888"):Click()
     checkDetail("Open to identify", "?")
     c.done[94216] = true
-    c.prices = { [264016] = 3000, [3390] = 1000 }
+    c.prices = { [264016] = 3000, [3390] = 1000, [264043] = 100, [7371] = 100 }
     c.find("Explore"):Click()
     c.find("Writs"):Click()
     c.find("Show done"):Click()
-    RepFarmerFrame.scripts.OnMouseWheel(RepFarmerFrame, -200)
+    zoneHeader("Stonetalon Mountains"):Click()
+    assert(visibleRow(264016).line.ordinal == 5)
     visibleRow(264016):Click()
     checkDetail("Already completed", "No repeat reward")
     SlashCmdList.REPFARMER("")
@@ -452,6 +541,7 @@ test("two continuous sections with signed profit on the parent", function()
         assert(line[1] == expected[i][1] and line[2] == icons(expected[i][2]) and line.heading == expected[i][3])
     end
     SlashCmdList.REPFARMER("explore")
+    zoneHeader("Deadwind Pass"):Click()
     visibleRow(264119):Click()
     assert(c.find(icons("4g 80s · 300 rep")).font == "GameFontHighlight")
     assert(c.find("1x Draught of Detect Demon").font == "GameFontHighlightSmall")
@@ -476,6 +566,7 @@ test("writ titles use distinct tier colors, with tier names kept only for filter
         colors[tier.color] = true
         c.prices = { [w.id] = 100, [w.item] = 100 }
         R.Refresh(true)
+        if not visibleRow(w.id) then zoneHeader(w.zone):Click() end
         local row = visibleRow(w.id)
         assert(row.title:GetText():find(tier.color .. w.name, 1, true))
         assert(not table.concat(row.line.tip):find(tier.name, 1, true))
@@ -502,6 +593,7 @@ test("price sort and tracked shortages keep purchase prices off the parent", fun
     c.prices = { [264119] = 2500, [9233] = 525 }
     SlashCmdList.REPFARMER("explore")
     c.find("Value"):Choose("Price")
+    zoneHeader("Deadwind Pass"):Click()
     checkAmount(264119, "+4g 49s 75c (+1s 50c / rep)")
     assert(visibleRow(264119).note:GetText() == "")
     c.bags[264119] = 1
@@ -514,6 +606,7 @@ end)
 test("shopping sits between the title and right-aligned profit without moving it", function()
     c.prices = { [264119] = 2500, [9233] = 525 }
     SlashCmdList.REPFARMER("explore")
+    zoneHeader("Deadwind Pass"):Click()
     local row = visibleRow(264119)
     local function rightEdge()
         return row.amount.x + row.amount.width
@@ -552,6 +645,7 @@ test("native category tabs, dropdown options and clean expandable writ titles", 
     for _, name in ipairs({ "Value", "Price", "Name", "Zone", "Proximity" }) do
         assert(dropdown.options[name])
     end
+    zoneHeader("Deadwind Pass"):Click()
     local row = visibleRow(264119)
     assert(not row.title.text:find("[+]", 1, true) and not row.title.text:find("rep", 1, true))
     row:Click()
@@ -594,11 +688,16 @@ test("proximity compares world yards across zones, ignores other maps and update
     end
     local list = sorted()
     assert(list[1].entry.id == 264023 and list[1].distance == 5)
-    assert(list[2].distance == 10)
-    local previous, seen = 0, false
+    assert(list[6].distance == 10)
+    local zone, leader, previous, seen = nil, 0, 0, false
     for _, row in ipairs(list) do
-        assert((row.distance or math.huge) >= previous)
-        previous = row.distance or math.huge
+        local distance = row.distance or math.huge
+        if row.entry.zone ~= zone then
+            assert(distance >= leader)
+            zone, leader, previous = row.entry.zone, distance, 0
+        end
+        assert(distance >= previous)
+        previous = distance
         if row.entry.id == 264016 then
             assert(not row.distance and row.distanceNote == "Other continent")
             seen = true
@@ -607,6 +706,7 @@ test("proximity compares world yards across zones, ignores other maps and update
     assert(seen)
     local dropdown = c.find("Value")
     dropdown:Choose("Proximity")
+    zoneHeader("Duskwood"):Click()
     assert(visibleRow(264023).note.text:find("5 yd"))
     local before = lookups
     RepFarmerFrame.scripts.OnUpdate(RepFarmerFrame, 1)
@@ -616,6 +716,7 @@ test("proximity compares world yards across zones, ignores other maps and update
     assert(visibleRow(264014).note.text:find("0 yd"))
     instance, north, west = 1, 1000, 2000
     RepFarmerFrame.scripts.OnUpdate(RepFarmerFrame, 1)
+    zoneHeader("Stonetalon Mountains"):Click()
     assert(visibleRow(264016).note.text:find("0 yd"))
     IsInInstance = function() return true end
     assert(not R.PlayerPosition())
@@ -625,6 +726,8 @@ test("proximity compares world yards across zones, ignores other maps and update
     issecretvalue = nil
     north, west = nil, nil
     RepFarmerFrame.scripts.OnUpdate(RepFarmerFrame, 1)
+    local nearest = sorted()[1].entry
+    if not visibleRow(nearest.id) then zoneHeader(nearest.zone):Click() end
     assert(c.find("Distance unavailable"))
     local fallback = sorted()
     assert(fallback[1].entry == explore(false)[1].entry)
@@ -633,10 +736,52 @@ test("proximity compares world yards across zones, ignores other maps and update
     SlashCmdList.REPFARMER("")
 end)
 
+test("Tracking ranks travel zones and their stops by distance as the player moves", function()
+    local north, instance = 1200, 0
+    UnitPosition = function() return north, 2020, 0, instance end
+    CreateVector2D = function(x, y) return { x = x, y = y } end
+    C_Map = { GetWorldPosFromMapPos = function(map, point)
+        local function coords(a, b) return { GetXY = function() return a, b end } end
+        if map == 2548 then return 0, coords(1200, 2020) end -- Riverglades
+        if map == 1433 then return 0, coords(1050, 2020) end -- Redridge
+        if map == 1413 then return 1, coords(1050, 2020) end -- The Barrens
+        if map == 1431 then
+            if point.x < 0.3 then return 0, coords(1003, 2004) end
+            return 0, coords(1100, 2020)
+        end
+    end }
+    c.faction = "Alliance"
+    -- Missing potion in Riverglades, fully supplied Duskwood and sealed crate.
+    c.bags = { [264062] = 1, [264014] = 1, [6048] = 1, [264023] = 1, [15869] = 1, [248765] = 1 }
+    SlashCmdList.REPFARMER("track")
+    assert(c.find("2    Travel to Riverglades") and c.find("3    Travel to Duskwood"))
+    assert(c.find("4    Travel to Redridge Mountains"))
+    local function move(to, continent)
+        north, instance = to, continent
+        RepFarmerFrame.scripts.OnUpdate(RepFarmerFrame, 1)
+    end
+    move(1100, 0)
+    assert(c.find("2    Travel to Duskwood"))
+    assert(visibleRow("Duskwood/Kzixx").line.index < visibleRow("Duskwood/Battered Trunk").line.index)
+    move(1050, 0)
+    assert(c.find("2    Travel to Redridge Mountains"))
+    c.faction = "Horde"
+    move(1003, 0)
+    assert(c.find("2    Travel to Duskwood") and c.find("4    Travel to The Barrens"))
+    assert(visibleRow("Duskwood/Battered Trunk").line.index < visibleRow("Duskwood/Kzixx").line.index)
+    move(1050, 1)
+    assert(c.find("2    Travel to The Barrens"))
+    move(nil, nil)
+    assert(c.find("2    Travel to Duskwood") and c.find("4    Travel to Riverglades"))
+    UnitPosition, CreateVector2D, C_Map = nil, nil, nil
+    SlashCmdList.REPFARMER("")
+end)
+
 test("clicking a zone filters exactly, independently of expansion, shopping and search", function()
     c.prices = { [264119] = 2500, [9233] = 525 }
     c.open = true
     SlashCmdList.REPFARMER("explore")
+    zoneHeader("Deadwind Pass"):Click()
     local row = visibleRow(264119)
     assert(row.zone:IsVisible() and row.zone.label.text:find("Deadwind Pass"))
     assert(row.zone.x + row.zone.width == row.detail.x)
@@ -662,18 +807,21 @@ test("clicking a zone filters exactly, independently of expansion, shopping and 
     assert(c.find("No matches"))
     c.find("Deadwind Pass   ×"):Click()
     assert(input:GetText() == "Ziz Fizziks" and c.find("1 - 5 / 5"))
+    zoneHeader("Stonetalon Mountains"):Click()
     visibleRow(264016).zone:Click()
     search("")
     assert(c.find("1 - 5 / 5"))
     visibleRow(264016).zone:Click()
-    assert(c.find("1 - 9 / 150"))
+    assert(c.find("150 writs") and not c.find("Stonetalon Mountains   ×"))
     SlashCmdList.REPFARMER("")
 end)
 
 test("reused rows filter their current zone and crate rows never keep a zone link", function()
     SlashCmdList.REPFARMER("explore")
     c.find("Next"):Click()
-    local expected = explore(false)[10].entry
+    local first = writPage()
+    local expected = explore(false)[first].entry
+    zoneHeader(expected.zone):Click()
     visibleRow(expected.id).zone:Click()
     assert(c.find(expected.zone .. "   ×"))
     c.find("Merchant's Favor"):Click()
@@ -682,7 +830,7 @@ test("reused rows filter their current zone and crate rows never keep a zone lin
         if widget.line and widget:IsVisible() then assert(not widget.zone:IsShown()) end
     end
     c.find("Writs"):Click()
-    assert(c.find("1 - 9 / 150"))
+    assert(writPage() == 1)
     SlashCmdList.REPFARMER("")
 end)
 
@@ -736,6 +884,228 @@ test("repricing swaps the selected fill and the muted alternative in an expanded
     checkDetail("or 20x Copper Ore", "AH  16s")
     checkAmount(248683, "15s (3s / Favor)")
     assert(not c.find("or 20x Tin Ore"))
+    SlashCmdList.REPFARMER("")
+end)
+
+local function exploreZoneWrits(zone)
+    c.level = 44
+    for _, w in ipairs(R.writs) do
+        if w.zone == zone then
+            c.bags[w.id], c.bags[w.item] = 1, w.count
+            c.prices[w.id], c.prices[w.item] = 100, 100
+        end
+    end
+    SlashCmdList.REPFARMER("explore")
+    if c.find("Writs").enabled then c.find("Writs"):Click() end
+    zoneHeader(zone):Click()
+end
+
+test("only Azshara tower deliveries show Sanath's teleport and level requirement", function()
+    exploreZoneWrits("Azshara")
+    local function checkTeleport(key)
+        local tip = table.concat(assert(visibleRow(key)).line.tip, "\n")
+        assert(tip:find("Sanath Lim-yo at (28.0, 50.0)", 1, true))
+        assert(tip:find("teleport up", 1, true) and tip:find("Level 45+ required", 1, true))
+    end
+    for _, id in ipairs({ 264116, 264125, 264134, 264152 }) do checkTeleport(id) end
+    assert(not table.concat(visibleRow(264143).line.tip):find("Sanath"))
+    visibleRow(264116):Click()
+    checkDetail("Sanath Lim-yo", "Level 45+ required")
+    SlashCmdList.REPFARMER("track")
+    for _, name in ipairs({ "Archmage Xylem", "Rayan Dawnrisen", "Joy Ar'nareth" }) do
+        checkTeleport("Azshara/" .. name)
+    end
+    assert(not table.concat(visibleRow("Azshara/Ziv'al").line.tip):find("Sanath"))
+    visibleRow("Azshara/Rayan Dawnrisen"):Click()
+    checkDetail("Sanath Lim-yo", "Level 45+ required")
+    SlashCmdList.REPFARMER("")
+end)
+
+test("only southern Winterspring deliveries warn about level 60 elites", function()
+    exploreZoneWrits("Winterspring")
+    local function checkWarning(key, expected)
+        local tip = table.concat(assert(visibleRow(key)).line.tip, "\n")
+        assert((tip:find("Level 60 elites", 1, true) ~= nil) == expected, tostring(key))
+    end
+    for _, id in ipairs({ 264121, 264130, 264148, 264160 }) do checkWarning(id, true) end
+    for _, id in ipairs({ 264124, 264133, 264142, 264151 }) do checkWarning(id, false) end
+    visibleRow(264160):Click()
+    checkDetail("Level 60 elites", "Bring help at lower levels")
+    SlashCmdList.REPFARMER("track")
+    checkWarning("Winterspring/Zelizax", true)
+    checkWarning("Winterspring/Earthcaller Franzahl", true)
+    checkWarning("Winterspring/Umi Rumplesnicker", false)
+    visibleRow("Winterspring/Earthcaller Franzahl"):Click()
+    checkDetail("Level 60 elites", "Bring help at lower levels")
+    SlashCmdList.REPFARMER("")
+end)
+
+test("Shop matches item variants but searches for their writs exactly", function()
+    c.prices = { [264135] = 100, [10504] = 200, [264127] = 100, [7929] = 200 }
+    c.open = true
+    SlashCmdList.REPFARMER("explore")
+    local function checkVariants(id, name)
+        zoneHeader(id == 264135 and "Blasted Lands" or "Burning Steppes"):Click()
+        visibleRow(id).buy:Click()
+        assert(#c.search == 2)
+        local writ, item = c.search[1], c.search[2]
+        assert(writ.searchString == "Craftsman's Writ: " .. name and writ.isExact)
+        assert(item.searchString == name and item.isExact == false and item.quantity == 1, name)
+    end
+    checkVariants(264135, "Green Lens")
+    checkVariants(264127, "Orcish War Leggings")
+    SlashCmdList.REPFARMER("")
+end)
+
+test("writ zones follow their best match and stay contiguous for every sort", function()
+    c.prices = { [264016] = 400, [3390] = 100, [264043] = 300, [7371] = 3000,
+        [264019] = 100, [5996] = 1300 }
+    for _, sort in ipairs({ "Value", "Zone", "Proximity", "Price", "Name" }) do
+        local rows, groups = explore(false, "", sort)
+        local seen, previous = {}, nil
+        for _, row in ipairs(rows) do
+            local zone = row.entry.zone
+            if zone ~= previous then
+                assert(not seen[zone] and groups[zone][1] == row)
+                if previous and sort == "Zone" then assert(previous < zone) end
+                if previous and sort == "Name" then
+                    assert(groups[previous][1].entry.name < row.entry.name)
+                end
+                seen[zone], previous = true, zone
+            end
+        end
+        local group = groups["Stonetalon Mountains"]
+        if sort == "Price" then
+            assert(rows[1].entry.id == 264019 and group[1].entry.id == 264043 and group[2].entry.id == 264016)
+        elseif sort == "Value" or sort == "Zone" or sort == "Proximity" then
+            if sort ~= "Zone" then assert(rows[1] == group[1] and rows[6].entry.id == 264019) end
+            assert(group[1].entry.id == 264016 and group[2].entry.id == 264043)
+        else
+            for i = 2, #group do assert(group[i-1].entry.name < group[i].entry.name) end
+        end
+    end
+end)
+
+
+test("Shop All prunes only losing writs after results and never expands its selection", function()
+    c.prices = { [264016] = 100, [3390] = 100, [264043] = 200, [7371] = 100,
+        [264025] = 200, [2865] = 7800, [264034] = 500, [4373] = 10000,
+        [264052] = 1, [4313] = 1, [264019] = 600, [5996] = 500 }
+    c.done[94252] = true
+    c.open = true
+    SlashCmdList.REPFARMER("explore")
+    if c.find("Show done") then c.find("Show done"):Click() end
+    local header = zoneHeader("Stonetalon Mountains")
+    assert(header.amount.text:find("2 / 5 profitable") and header.buy:GetText() == "Shop All")
+    header.buy:Click()
+    assert(c.searches == 1 and #c.search == 4 and not c.find("Costs"))
+    local function term(index, id)
+        assert(c.search[index].searchString == R.Name(id) and c.search[index].isExact)
+    end
+    term(1, 264016); term(2, 3390); term(3, 264043); term(4, 7371)
+    c.shoppingEvent("SearchEnd")
+    -- Price listeners can still update the database on the SearchEnd frame.
+    c.prices[3390], c.prices[2865] = 7900, 50
+    assert(c.searches == 1)
+    c.flush()
+    assert(c.searches == 2 and #c.search == 2)
+    term(1, 264043); term(2, 7371)
+    assert(not visibleRow(264016))
+    zoneHeader("Stonetalon Mountains"):Click()
+    checkAmount(264016, "0c (0c / rep)")
+    c.prices[3390] = 100
+    c.shoppingEvent("SearchEnd")
+    c.flush()
+    assert(c.searches == 2 and zoneHeader("Stonetalon Mountains").amount.text:find("3 / 5 profitable"))
+    zoneHeader("Stonetalon Mountains"):Click()
+    assert(not visibleRow(264016) and not c.find("Stonetalon Mountains   ×"))
+    assert(zoneHeader("Wetlands"))
+    SlashCmdList.REPFARMER("")
+end)
+
+test("individual Shop refreshes the estimate and clears the last losing selection", function()
+    c.open = true
+    c.prices = { [264062] = 1000, [3827] = 500 }
+    SlashCmdList.REPFARMER("explore")
+    zoneHeader("Riverglades"):Click()
+    visibleRow(264062).buy:Click()
+    assert(c.search[2].searchString == "Mana Potion" and c.search[2].isExact)
+    c.prices[3827] = 1500
+    c.shoppingEvent("SearchEnd")
+    c.flush()
+    assert(c.searches == 1)
+    checkAmount(264062, "+1g 75s (+78c / rep)")
+    visibleRow(264062).buy:Click()
+    c.prices[264062] = 25000
+    c.shoppingEvent("SearchEnd")
+    c.flush()
+    assert(c.searches == 3 and #c.search == 0)
+    assert(not zoneHeader("Riverglades").buy:IsShown())
+    assert(visibleRow(264062).buy:IsShown())
+    SlashCmdList.REPFARMER("")
+end)
+
+test("zone shopping counts shared reagents once and removes only discarded requirements", function()
+    c.bags = { [264016] = 1, [2997] = 3 }
+    c.prices = { [264043] = 100, [2997] = 10 }
+    local recipes = {
+        [3390] = { yield = 1, parts = { { id = 2997, count = 2 } } },
+        [7371] = { yield = 1, parts = { { id = 2997, count = 4 } } },
+    }
+    local state = R.State()
+    state.market = R.Market(recipes)
+    local rows = R.Explore(state, false, "Value", "Ziz Fizziks", true)
+    local items, writs = R.ZoneShopping(rows, state)
+    assert(#writs == 2 and #items == 2 and items[1].id == 264043)
+    assert(items[2].id == 2997 and items[2].count == 3)
+    c.prices[264016] = 9000
+    state.market = R.Market(recipes)
+    items, writs = R.RepriceShopping(writs, state)
+    assert(#writs == 1 and #items == 2 and items[2].id == 2997 and items[2].count == 1)
+end)
+
+test("another Auctionator search or closing the AH cancels pending replacements", function()
+    c.open = true
+    c.prices = { [264016] = 100, [3390] = 100 }
+    SlashCmdList.REPFARMER("explore")
+    local header = zoneHeader("Stonetalon Mountains")
+    header.buy:Click()
+    c.prices[3390] = 9000
+    c.shoppingEvent("SearchEnd")
+    c.shoppingEvent("SearchStart")
+    c.shoppingEvent("SearchEnd")
+    c.flush()
+    assert(c.searches == 1)
+    header.buy:Click()
+    c.shoppingEvent("SearchEnd")
+    c.fire("AUCTION_HOUSE_CLOSED")
+    c.flush()
+    assert(c.searches == 2)
+    SlashCmdList.REPFARMER("")
+end)
+
+test("zone headers toggle independently, survive refresh and reset on reopening Writs", function()
+    c.prices = { [264016] = 100, [3390] = 100, [264019] = 200, [5996] = 200 }
+    SlashCmdList.REPFARMER("explore")
+    writPage()
+    assert(not visibleRow(264016) and not visibleRow(264019))
+    zoneHeader("Stonetalon Mountains"):Click()
+    assert(visibleRow(264016) and not visibleRow(264019))
+    assert(zoneHeader("Stonetalon Mountains").title.text:find("MinusButton"))
+    zoneHeader("Wetlands"):Click()
+    RepFarmerFrame.scripts.OnMouseWheel(RepFarmerFrame, 100)
+    R.Refresh()
+    assert(visibleRow(264016) and visibleRow(264019))
+    visibleRow(264016):Click()
+    assert(c.find("Costs"))
+    zoneHeader("Stonetalon Mountains"):Click()
+    assert(not c.find("Costs") and not visibleRow(264016) and visibleRow(264019))
+    assert(not c.find("Stonetalon Mountains   ×") and not c.search)
+    zoneHeader("Stonetalon Mountains"):Click()
+    assert(visibleRow(264016) and not c.find("Costs"))
+    SlashCmdList.REPFARMER("")
+    SlashCmdList.REPFARMER("explore")
+    writPage()
     SlashCmdList.REPFARMER("")
 end)
 

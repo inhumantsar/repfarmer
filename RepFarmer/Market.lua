@@ -22,8 +22,51 @@ function R.Name(id)
     return C_Item.GetItemInfo(id) or R.names[id] or ("Item #" .. id)
 end
 
--- Only a button click may hand off to Shopping. No auction queries on refresh.
-function R.Shop(items)
+-- Auction listings for these items include random suffixes.
+local variantItems = {
+    [7929] = true,  -- Orcish War Leggings
+    [10504] = true, -- Green Lens
+}
+
+-- Auctionator fires SearchStart inside MultiSearchAdvanced, then SearchEnd
+-- asynchronously. A different search supersedes us, even before the next frame.
+local searches = {}
+
+function R.CancelShopping()
+    searches.active = nil
+end
+
+function searches:ReceiveEvent(event)
+    if event == self.events.SearchStart then
+        self.active = self.launching
+        return
+    end
+    local request = self.active
+    if not request then return end
+    -- Let all price listeners finish before reading a new snapshot or replacing the list.
+    C_Timer.After(0, function()
+        if self.active ~= request or not R.CanShop() then return end
+        self.active = nil
+        local state = R.State()
+        R.Refresh(false, state)
+        if not request.writs then return end
+        local items, survivors = R.RepriceShopping(request.writs, state)
+        -- Each retry strictly shrinks the original selection, so prices cannot cause a loop.
+        if #survivors < #request.writs then R.Shop(items, survivors) end
+    end)
+end
+
+local function watchShopping()
+    if searches.events then return end
+    local tab = Auctionator.Shopping and Auctionator.Shopping.Tab
+    local events = tab and tab.Events
+    if Auctionator.EventBus and events and events.SearchStart and events.SearchEnd then
+        searches.events = events
+        Auctionator.EventBus:Register(searches, { events.SearchStart, events.SearchEnd })
+    end
+end
+
+function R.Shop(items, writs)
     if not R.CanShop() then return false end
     local terms = {}
     for _, item in ipairs(items) do
@@ -33,11 +76,19 @@ function R.Shop(items)
             print("RepFarmer: Waiting for item #" .. item.id .. " to load. Try again.")
             return false
         end
-        terms[#terms + 1] = { searchString = name, isExact = true, quantity = item.count }
+        terms[#terms + 1] = { searchString = name, isExact = not variantItems[item.id], quantity = item.count }
     end
-    if #terms == 0 then return false end
+    -- An empty replacement clears Auctionator's temporary list without starting a scan.
+    if #terms == 0 and not writs then return false end
+    watchShopping()
+    searches.active = nil
+    searches.launching = { writs = writs }
     local ok, err = pcall(api().MultiSearchAdvanced, addon, terms)
-    if not ok then print("RepFarmer: " .. tostring(err)) end
+    searches.launching = nil
+    if not ok then
+        R.CancelShopping()
+        print("RepFarmer: " .. tostring(err))
+    end
     return ok
 end
 

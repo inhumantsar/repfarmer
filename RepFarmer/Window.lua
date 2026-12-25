@@ -2,6 +2,7 @@ local _, R = ...
 local frame, controls, filter, summary, status, range, prev, nextPage, shopAll
 local hint, exploreTab, trackTab, writTab, favorTab, sortMenu, doneButton
 local zoneFilter, clearZone
+local openZones = {}
 local rows, lines, shopping = {}, {}, {}
 local view, expanded = {}, nil
 local lastPosition, elapsed = nil, 0
@@ -42,12 +43,27 @@ local function add(title, detail, amount, note, tip, buy, heading, prices)
     return line
 end
 
+local teleport = { "Talk to Sanath Lim-yo at (28.0, 50.0) to teleport up.", "Level 45+ required", heading = true }
+local elites = { "Warning: Level 60 elites near the turn-in.", "Bring help at lower levels", heading = true }
+local travelNotes = {
+    Azshara = { ["Archmage Xylem"] = teleport, ["Rayan Dawnrisen"] = teleport, ["Joy Ar'nareth"] = teleport },
+    Winterspring = { ["Earthcaller Franzahl"] = elites, Zelizax = elites },
+}
+
+local function addTravelNote(line, entry)
+    local zone = travelNotes[entry.zone]
+    local note = zone and zone[entry.customer]
+    if not note then return end
+    line.tip[#line.tip + 1] = note[1] .. " " .. note[2] .. "."
+    line.travelNote = note
+end
+
 local function explore(state)
-    local list = R.Explore(state, favor, sort, filter:GetText(), hideDone, zoneFilter)
+    local list, groups = R.Explore(state, favor, sort, filter:GetText(), hideDone, zoneFilter)
     local count = #list .. (favor and " crates" or " writs")
     local metric = favor and "Estimated cost per crate" or "Estimated profit per delivery"
     summary:SetText(zoneFilter and count or count .. "   •   " .. metric)
-    for _, row in ipairs(list) do
+    local function order(row, ordinal)
         local e, fill = row.entry, row.fill
         local tip = { R.names[e.id] }
         local title, detail
@@ -80,8 +96,28 @@ local function explore(state)
         end
         local line = add(title, detail, amount, note,
             tip, R.ShoppingList(row, state), false, { e.id, fill.id })
-        line.key, line.zone = e.id, e.zone
+        line.key, line.zone, line.ordinal = e.id, e.zone, ordinal
+        if R.Profitable(row) then line.writs = { e } end
+        addTravelNote(line, e)
         line.breakdown = function() return R.ExploreBreakdown(row, state.faction) end
+    end
+    for ordinal, row in ipairs(list) do
+        local zone = row.entry.zone
+        local group = groups and groups[zone]
+        if group and group[1] == row then
+            local items, writs = R.ZoneShopping(group, state)
+            local open = openZones[zone]
+            local tip = { zone, open and "Click to collapse this zone." or "Click to expand this zone.",
+                "Shop All includes only profitable, unfinished writs matching your filters." }
+            local icon = open and "Minus" or "Plus"
+            local title = "|TInterface\\Buttons\\UI-" .. icon .. "Button-Up:16:16|t  " .. zone
+            local header = add(title, nil, #writs .. " / " .. #group .. " profitable", nil, tip, items, true)
+            header.zone, header.ordinal, header.writs = zone, ordinal, writs
+            header.groupSize = #group
+            -- A closed header represents the entire group in the footer.
+            header.lastOrdinal = ordinal - 1 + (open and 0 or #group)
+        end
+        if not group or openZones[zone] then order(row, ordinal) end
     end
     if #list == 0 then
         add("No matches", zoneFilter and "Clear the zone filter or change the search text."
@@ -98,15 +134,24 @@ local function track(state)
         .. "   •   " .. total(#plan.missing, "missing item"))
     hint:SetText(plan.accept > 0 and "Right-click marked writs in your bags to accept them before delivery."
         or "Bag counts update as you collect items. Click a row for costs and rewards.")
+    local step, addToSection = 0
+    local function section(title, note)
+        step = step + 1
+        local items
+        items, addToSection = R.NewShortages()
+        return add(step .. "    " .. title, nil, note, nil, nil, items, true)
+    end
     local function action(key, jobs, ...)
         local line = add(...)
         line.key = key
-        line.details, line.amount = R.TrackingBreakdown(jobs, state.market, state.faction)
-    end
-    local step = 0
-    local function section(title, note)
-        step = step + 1
-        add(step .. "    " .. title, nil, note, nil, nil, nil, true)
+        local missing
+        line.details, line.amount, missing = R.TrackingBreakdown(jobs, state.market, state.faction)
+        -- A supply row represents only its own item, even if its jobs need others.
+        for _, item in ipairs(line.buy or missing or {}) do addToSection(item.id, item.count) end
+        if not line.buy and #jobs > 1 then
+            line.buy, line.buyAll = missing, true
+        end
+        return line
     end
     if #plan.prepare > 0 then
         section("Prepare your writs")
@@ -115,7 +160,7 @@ local function track(state)
         end
     end
     if #plan.missing > 0 then
-        section("Get missing items", "Bags only")
+        shopping = section("Get missing items", "Bags only").buy
         for _, need in ipairs(plan.missing) do
             local offer = need.offer
             local title = "Get " .. need.count .. " x " .. R.Name(need.id)
@@ -140,11 +185,9 @@ local function track(state)
                     if bundle[1] ~= need.id then offerDetails(tip, state.market.quote(bundle[1], bundle[2])) end
                 end
             end
-            local item = { id = need.id, count = need.count }
-            shopping[#shopping + 1] = item
             local ah = state.market.price(need.id)
             if offer.source ~= "AH" then tip[#tip + 1] = "AH " .. money(ah and ah * need.count) end
-            action("need" .. need.id, need.jobs, title, detail, nil, nil, tip, { item }, false, { need.id })
+            action("need" .. need.id, need.jobs, title, detail, nil, nil, tip, { need }, false, { need.id })
         end
     end
     if #plan.pack > 0 then
@@ -165,8 +208,9 @@ local function track(state)
             if detail:find("(accept)", 1, true) then
                 tip[#tip + 1] = "Right-click each marked writ in your bags to accept it before delivery."
             end
-            action(zone.name .. "/" .. stop.entry.customer, stop.jobs, title, detail,
+            local line = action(zone.name .. "/" .. stop.entry.customer, stop.jobs, title, detail,
                 nil, stop.ready and green .. "Supplied" or orange .. "After supplies", tip)
+            addTravelNote(line, stop.entry)
         end
     end
     if #lines == 0 then
@@ -259,10 +303,12 @@ local function layout(reveal)
     local first, last
     for index, line in ipairs(lines) do
         line.index = index
+        line.viewIndex = #view + 1
         view[#view + 1] = line
         if expanded and expanded == line.key then
             first = #view
             local details = line.details or line.breakdown()
+            if line.travelNote then details = { line.travelNote, unpack(details) } end
             for i = 1, #details, 2 do
                 local top, bottom = details[i], details[i + 1] or {}
                 view[#view + 1] = {
@@ -306,7 +352,7 @@ local function renderSummary(row, line)
     local labelWidth = (row.buy:IsShown() and buttonX or amountX) - 2 * margin
     row.title:SetSize(labelWidth, 18)
     local zoneWidth = 0
-    if line.zone then
+    if line.zone and not line.heading then
         row.zone.label:SetText(linkColor .. line.zone)
         zoneWidth = math.ceil(row.zone.label:GetUnboundedStringWidth())
         row.zone:SetSize(zoneWidth, 18)
@@ -332,11 +378,12 @@ local function display(delta)
         local line = view[offset + i]
         if GameTooltip:IsOwned(row) or GameTooltip:IsOwned(row.zone) then GameTooltip:Hide() end
         row.line = line
-        row.zone:SetShown(line and line.zone ~= nil or false)
+        row.zone:SetShown(line and line.zone ~= nil and not line.heading or false)
         row:SetShown(line ~= nil)
         if line then
             row.buy:SetShown(canShop and line.buy and #line.buy > 0 or false)
-            row.buy:SetText(tracking and "Buy..." or "Shop...")
+            local bulk = line.heading or line.buyAll
+            row.buy:SetText(tracking and (bulk and "Buy All" or "Buy...") or (bulk and "Shop All" or "Shop..."))
             local selected = line.key and line.key == expanded
             -- Bridge the two-pixel gutter only inside the expanded panel.
             local following = view[offset + i + 1]
@@ -356,12 +403,27 @@ local function display(delta)
     end
     prev:SetEnabled(offset > 0)
     nextPage:SetEnabled(offset + visible < #view)
-    range:SetText(("%d - %d / %d"):format(view[offset + 1].index, view[math.min(offset + visible, #view)].index, #lines))
+    -- Zone headers and expanded details occupy slots, not additional writs.
+    local first = lines[view[offset + 1].index]
+    local last = lines[view[math.min(offset + visible, #view)].index]
+    local final = lines[#lines]
+    range:SetText(("%d - %d / %d"):format(first.ordinal or first.index, last.lastOrdinal or last.ordinal or last.index,
+        final.lastOrdinal or final.ordinal or #lines))
     shopAll:SetShown(tracking and canShop and #shopping > 1 or false)
 end
 
 local function toggleRow(row)
     local line = row.line
+    if line and line.groupSize then
+        local open = not openZones[line.zone]
+        openZones[line.zone] = open
+        if open then
+            -- Reveal the children even when the header was the last visible row.
+            offset = math.max(offset, line.viewIndex + math.min(line.groupSize, visible - 1) - visible)
+        end
+        R.Refresh()
+        return
+    end
     if not line or not line.key then return end
     -- Translate the old scroll offset back to source rows before replacing details.
     offset = view[offset + 1].index - 1
@@ -370,11 +432,11 @@ local function toggleRow(row)
     display(0)
 end
 
-function R.Refresh(reset)
+function R.Refresh(reset, state)
     if not frame or not frame:IsShown() then return end
     if reset then offset, expanded = 0, nil end
     lines, shopping = {}, {}
-    local state = R.State()
+    state = state or R.State()
     controls:SetShown(not tracking)
     clearZone:SetShown(not tracking and zoneFilter ~= nil)
     if zoneFilter then clearZone:SetText(zoneFilter .. "   ×") end
@@ -383,7 +445,7 @@ function R.Refresh(reset)
     trackTab:SetEnabled(not tracking)
     PanelTemplates_DeselectTab(favor and writTab or favorTab)
     PanelTemplates_SelectTab(favor and favorTab or writTab)
-    lastPosition = not tracking and sort == "Proximity" and R.PlayerPosition() or nil
+    lastPosition = (tracking or sort == "Proximity") and R.PlayerPosition() or nil
     state.position = lastPosition
     doneButton:SetShown(not favor)
     doneButton:SetText(hideDone and "Show done" or "Hide done")
@@ -398,6 +460,7 @@ function R.Refresh(reset)
 end
 
 local function selectTab(track)
+    if not track then openZones = {} end
     tracking = track
     filter:ClearFocus()
     R.Refresh(true)
@@ -406,6 +469,7 @@ end
 local function category(isFavor)
     if favor == isFavor then return end
     favor, sort, zoneFilter = isFavor, "Value", nil
+    openZones = {}
     sortMenu:GenerateMenu()
     filter:SetText("")
     filter:ClearFocus()
@@ -433,7 +497,7 @@ local function sortOptions(_, root)
 end
 
 local function updateProximity(_, delta)
-    if tracking or sort ~= "Proximity" then return end
+    if not tracking and sort ~= "Proximity" then return end
     elapsed = elapsed + delta
     if elapsed < 1 then return end
     elapsed = 0
@@ -504,7 +568,7 @@ local function create()
         row.zone = zoneLink(row)
         row.amount = label(row, amountX, 3, amountWidth, "RIGHT")
         row.note = label(row, amountX, 22, amountWidth, "RIGHT", "GameFontHighlightSmall")
-        row.buy = button(row, "", buttonX, 10, buttonWidth, function() R.Shop(row.line.buy) end)
+        row.buy = button(row, "", buttonX, 10, buttonWidth, function() R.Shop(row.line.buy, row.line.writs) end)
         row.buy:SetScript("OnEnter", function() tooltip(row) end)
         row.buy:SetScript("OnLeave", function() GameTooltip:Hide() end)
         row:EnableMouse(true)

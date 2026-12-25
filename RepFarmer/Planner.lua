@@ -51,6 +51,28 @@ function R.ExpectedCoin(tier)
     return tier.maxCoin * 0.8
 end
 
+local function quoteEntry(state, entry, done, sort)
+    local tier = R.tiers[entry.level]
+    local row = { entry = entry, done = done, owned = state.count(entry.id) > 0,
+        price = state.market.price(entry.id), reward = entry.favor or tier.rep }
+    if entry.bundles then
+        row.options = bundles(entry, state.market)
+        row.fill = row.options[1]
+        row.alternatives = alternatives(row.options, state.market)
+    else
+        row.fill = state.market.quote(entry.item, entry.count)
+        row.coin = R.ExpectedCoin(tier)
+        if sort == "Proximity" then
+            row.distance, row.distanceNote = R.Distance(state.position, entry)
+        end
+    end
+    if row.fill.cost and (row.price or entry.bundles or row.owned) then
+        row.total = (row.price or 0) + row.fill.cost
+        row.rate = (row.total - (row.coin or 0)) / row.reward
+    end
+    return row
+end
+
 function R.Explore(state, favor, sort, filter, hideDone, zone)
     local rows = {}
     filter = filter:lower()
@@ -62,24 +84,7 @@ function R.Explore(state, favor, sort, filter, hideDone, zone)
         for _, b in ipairs(entry.bundles or {}) do search = search .. " " .. b[3] end
         if (not zone or entry.zone == zone) and not (hideDone and done)
             and search:lower():find(filter, 1, true) then
-            local row = { entry = entry, done = done, owned = state.count(entry.id) > 0,
-                price = state.market.price(entry.id), reward = entry.favor or tier.rep }
-            if favor then
-                row.options = bundles(entry, state.market)
-                row.fill = row.options[1]
-                row.alternatives = alternatives(row.options, state.market)
-            else
-                row.fill = state.market.quote(entry.item, entry.count)
-                row.coin = R.ExpectedCoin(tier)
-                if sort == "Proximity" then
-                    row.distance, row.distanceNote = R.Distance(state.position, entry)
-                end
-            end
-            if row.fill.cost and (row.price or favor or row.owned) then
-                row.total = (row.price or 0) + row.fill.cost
-                row.rate = (row.total - (row.coin or 0)) / row.reward
-            end
-            rows[#rows + 1] = row
+            rows[#rows + 1] = quoteEntry(state, entry, done, sort)
         end
     end
     table.sort(rows, function(a, b)
@@ -93,11 +98,50 @@ function R.Explore(state, favor, sort, filter, hideDone, zone)
         end
         return a.entry.name < b.entry.name
     end)
-    return rows
+    if favor then return rows end
+
+    -- First appearance ranks a zone by its best matching writ. Appending in
+    -- the same order preserves every tie-breaker inside each zone.
+    local groups, byZone = {}, {}
+    for _, row in ipairs(rows) do
+        local name = row.entry.zone
+        if not byZone[name] then
+            byZone[name] = {}
+            groups[#groups + 1] = byZone[name]
+        end
+        table.insert(byZone[name], row)
+    end
+    local i = 0
+    for _, group in ipairs(groups) do
+        for _, row in ipairs(group) do
+            i = i + 1
+            rows[i] = row
+        end
+    end
+    return rows, byZone
 end
 
-function R.ShoppingList(row, state)
+-- Keep first-seen order for both cost breakdowns and Auctionator searches.
+function R.NewShortages()
+    local items, byID = {}, {}
+    local function add(id, count)
+        if count == 0 then return end
+        if not byID[id] then
+            byID[id] = { id = id, count = 0 }
+            items[#items + 1] = byID[id]
+        end
+        byID[id].count = byID[id].count + count
+    end
+    return items, add
+end
+
+function R.ShoppingList(row, state, reserved)
     local count = state.count
+    local function shortage(id, quantity)
+        local used = reserved and reserved[id] or 0
+        if reserved then reserved[id] = used + quantity end
+        return math.max(0, quantity - math.max(0, count(id) - used))
+    end
     local items = {}
     if row.done then return items end
     if not row.owned then items[1] = { id = row.entry.id, count = 1 } end
@@ -105,10 +149,10 @@ function R.ShoppingList(row, state)
     if row.entry.bundles then
         fill = bundles(row.entry, state.market, count)[1]
     else
-        fill = state.market.quote(fill.id, math.max(0, fill.count - count(fill.id)))
+        fill = state.market.quote(fill.id, shortage(fill.id, fill.count))
     end
     for _, part in ipairs(fill.materials or { fill }) do
-        local needed = part.count - (fill.materials and count(part.id) or 0)
+        local needed = fill.materials and shortage(part.id, part.count) or part.count
         if needed > 0 and part.source ~= "Vendor" then
             items[#items + 1] = { id = part.id, count = needed }
         end
@@ -116,9 +160,36 @@ function R.ShoppingList(row, state)
     return items
 end
 
+function R.Profitable(row)
+    return not row.done and row.coin and row.total and row.total < row.coin
+end
+
+function R.ZoneShopping(rows, state)
+    local items, add = R.NewShortages()
+    local entries, reserved = {}, {}
+    for _, row in ipairs(rows) do
+        if R.Profitable(row) then
+            entries[#entries + 1] = row.entry
+            for _, item in ipairs(R.ShoppingList(row, state, reserved)) do
+                add(item.id, item.count)
+            end
+        end
+    end
+    return items, entries
+end
+
+-- Revalue only the original selection, independent of subsequent UI filters.
+function R.RepriceShopping(entries, state)
+    local rows = {}
+    for _, entry in ipairs(entries) do
+        rows[#rows + 1] = quoteEntry(state, entry, state.done(entry.quest))
+    end
+    return R.ZoneShopping(rows, state)
+end
+
 local hubs = {
-    Alliance = { zone = "Redridge Mountains", customer = "Marcy Baker", x = 9.7, y = 70.9 },
-    Horde = { zone = "The Barrens", customer = "Dokimi", x = 50.1, y = 29.4 },
+    Alliance = { zone = "Redridge Mountains", mapID = 1433, customer = "Marcy Baker", x = 9.7, y = 70.9 },
+    Horde = { zone = "The Barrens", mapID = 1413, customer = "Dokimi", x = 50.1, y = 29.4 },
 }
 
 function R.Plan(state)
@@ -231,7 +302,19 @@ function R.Plan(state)
         end
     end
     for _, need in ipairs(plan.missing) do need.offer = state.market.quote(need.id, need.count) end
+    -- Rank each travel group by its nearest stop, without changing supply allocation.
+    for _, zone in ipairs(plan.zones) do
+        for _, stop in ipairs(zone.stops) do
+            stop.distance = R.Distance(state.position, stop.entry)
+        end
+        table.sort(zone.stops, function(a, b)
+            if a.distance ~= b.distance then return lowerKnown(a.distance, b.distance) end
+            return a.entry.customer < b.entry.customer
+        end)
+        zone.distance = zone.stops[1].distance
+    end
     table.sort(plan.zones, function(a, b)
+        if a.distance ~= b.distance then return lowerKnown(a.distance, b.distance) end
         if (a.ready == a.count) ~= (b.ready == b.count) then return a.ready == a.count end
         return a.name < b.name
     end)

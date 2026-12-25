@@ -68,6 +68,8 @@ events:SetScript("OnEvent", function(self, event, name)
         RepFarmerDB.recipes = RepFarmerDB.recipes or {}
         recipes = RepFarmerDB.recipes
         return
+    elseif event == "AUCTION_HOUSE_CLOSED" then
+        R.CancelShopping()
     elseif event == "TRADE_SKILL_CLOSE" then
         professionOpen = false
     elseif event:find("^TRADE_SKILL_") then
