@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-27
+
 - Adopt GitHub Actions validation and release workflow with version and changelog checks.
 
 ## [0.1.0] - 2026-12-27

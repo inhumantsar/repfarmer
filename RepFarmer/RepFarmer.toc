@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: RepFarmer
 ## Notes: Plan Craftsman's Writs and Waylaid Crates with stored Auctionator prices. Open with /repfarmer.
-## Version: 0.1.0
+## Version: 0.1.1
 ## Category-enUS: Quests
 ## OptionalDeps: Auctionator
 ## SavedVariablesPerCharacter: RepFarmerDB
