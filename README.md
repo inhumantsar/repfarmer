@@ -1,5 +1,7 @@
 # RepFarmer
 
+**Version:** 0.1.0
+
 <p align="center">
   <img src="assets/logo.png" alt="RepFarmer logo" width="200" />
 </p>
