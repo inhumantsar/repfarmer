@@ -1,70 +1,172 @@
 # RepFarmer
 
-A standalone WoW Forever window for comparing Craftsman's Writs and Waylaid Crates, then planning supplies and turn-ins. Targets interface `16001` and Lua 5.1.
+<p align="center">
+  <img src="assets/logo.png" alt="RepFarmer logo" width="200" />
+</p>
 
-## Local testing
+**Farm reputation and Merchant's Favor without burning through your gold.**
 
-Run `./scripts/link-addon.sh` from the repository root. It links the checkout’s `RepFarmer/` directory into the local Steam WoW Forever installation alongside StackChat and Sniper. For another installation, pass the full path to its `_forever_/Interface/AddOns` directory as the first argument. The script leaves existing files and unrelated links intact.
+RepFarmer is a World of Warcraft Forever addon that helps you spot profitable **Craftsman's Writs**, fill **Waylaid Crates** for less, bulk-shop at the Auction House, and plan grouped deliveries across Azeroth.
 
-Restart WoW after creating the link and enable RepFarmer. Use `/reload` after Lua edits. Install Auctionator for prices and shopping. Inventory and quest tracking work without it.
+## Why use RepFarmer?
 
-Do not create local zip files. GitHub Actions will package public releases when release automation is added.
+- **Earn reputation and keep your gold** — See estimated profit and cost per reputation point across all 150 Craftsman's Writs.
+- **Pay less for Merchant's Favor** — Compare all 30 Waylaid Crates and every fill option side by side.
+- **Shop entire zones in one click** — Select profitable zones and build a single Auctionator shopping list that skips what you already carry.
+- **Put your professions to work** — Automatically compares crafting a supply yourself against buying it off the Auction House.
+- **Spend less time travelling** — Tracks your active writs and crates, combines missing items, and sorts turn-ins from nearest to farthest.
 
-Use **/repfarmer** or **/rpf** to toggle the window. **/rpf explore** and **/rpf track** go straight to a tab. Drag the title bar to move the window. Scroll with the mouse wheel or use **Prev** and **Next**. Press Escape to close.
+---
 
-Click an order, crate or tracking step to expand its costs and rewards inline. Click it again or click its breakdown to collapse it. Opening another row closes the first one. Long breakdowns scroll with the rest of the list. The shopping buttons work independently.
+## Make gold while farming reputation
 
-## Explore
+Open the **Explore → Writs** tab to compare all 150 Craftsman's Writs, grouped by delivery zone and color-coded by tier: **green** for Journeyman, **blue** for Expert, and **purple** for Artisan.
 
-- **Writs** compares 150 orders grouped by delivery zone. Title colors indicate the tier: green for Journeyman, blue for Expert and purple for Artisan. Filter by item, customer, zone or tier. **Show done** puts completed orders last within each zone.
-- **Sort** ranks zones by their best matching writ, then sorts the writs inside each zone. **Value** uses cost per reputation point, **Price** uses the writ price and **Name** uses the item name. **Zone** lists zones alphabetically and sorts their writs by Value.
-- **Proximity** ranks zones by their nearest turn-in, then orders each zone's deliveries by straight-line distance in yards. Distances update as you move. Unmeasurable distances come last, with Value breaking ties. If your position is unavailable, the list falls back to Value.
-- Zone groups start collapsed. Click a header to expand or collapse just that zone. Its checkbox selects the zone without expanding it. To filter instead, click a blue zone name on an individual writ. Click the blue name again or use the **×** above the list to clear the filter.
-- **Merchant's Favor** compares 30 crates. Filter by crate or bundle material. Each row shows the cheapest complete bundle with known prices, the total cost and the cost per Favor in parentheses. Expand **Rewards** to see the Favor amount. Expand the crate to see all fill options under **Costs**. Only the first bundle counts toward the total. Gray alternatives show the full bundle’s stored Auction House cost in muted red, with **?** for missing prices. **Price** sorts by the empty crate's price. Crates share one faction hub, so this tab omits Zone and Proximity.
-- Expand a row to see **Costs** and **Rewards** with totals above the individual items. Indented reagents are included in the craft price. Writ rows show estimated profit for the entire delivery using WoW coin icons. A green **+** indicates a gain and a red **−** indicates a loss. The amount in parentheses is profit per reputation point. Mixed deliveries show only the combined profit. When the Auction House is open, the shopping button appears to the left of the amount. **Refresh** rereads Auctionator's stored data anywhere. For newer prices, update Auctionator first. RepFarmer never starts a scan. A **?** means there is no usable estimate.
-- At the Auction House, **Shop...** searches Auctionator for the order and missing supplies. Searches are exact except for Green Lens and Orcish War Leggings, so variants such as Green Lens of Healing can match. It skips items already in your bags and vendor purchases. When a learned craft wins, it searches for missing auction materials. A crate search can favor another bundle if you already own some of its contents.
-- Select one or more zones, then click **Shop** beside **Tracking** at the Auction House. This searches for all profitable, unfinished writs in the selected zones and their missing supplies, even when collapsed or filtered out. Shared supplies are counted together and items in your bags are allocated only once. Selections reset when you close the window.
-- A checked, disabled box means all known profitable writs in that zone are complete. It adds nothing to the search. **Shop** is disabled when there is nothing to buy or the Auction House is unavailable.
-- Each zone header shows **Net profit** above **Total cost**, even when collapsed. Both figures include only unfinished profitable writs in that zone. Net profit is the estimated Coin Pouch payout minus the total cost of those writs and their supplies, using Explore prices before subtracting supplies in your bags.
-- After **Shop...** or **Shop** finishes, RepFarmer refreshes prices. If a previously profitable writ no longer qualifies, RepFarmer replaces the temporary Auctionator list with just the remaining selections and their supplies. If none remain, the list is cleared. Starting another search or closing the Auction House cancels pending replacements.
+- **Zone summaries at a glance:** Every zone header shows **Net profit** and **Total cost** for its unfinished profitable writs—even while collapsed—so you can tell immediately if a trip is worth your time.
+- **Clear profit and cost breakdowns:** Each writ displays its estimated gain (**+**) or loss (**−**) alongside profit per reputation point. Click any row to expand its **Costs** and **Rewards** inline.
+- **Never re-buy completed writs:** Writs you have already turned in are hidden automatically. Click **Show done** if you want to see completed orders listed at the bottom of each zone.
+- **Sort and filter your way:**
+  - **Value** — Best cost per reputation point.
+  - **Zone** — Alphabetical zones, sorted by Value inside each zone.
+  - **Proximity** — Nearest turn-ins first, with live distances in yards as you move.
+  - **Price** — Cheapest writ first.
+  - **Name** — Alphabetical by item name.
+  - Type in the search box to filter by item, customer, zone, or tier—or click any blue zone name on a writ to focus on just that zone (click it again or click **×** to clear).
 
-Explore compares the cost of starting from scratch. **Costs** includes the order or empty crate price plus the fill. **Fill only** assumes you already have the order when its price is unknown. These partial estimates for unowned crates follow fully priced options. Writ cost per reputation subtracts an estimated Coin Pouch before dividing by base reputation. Sorting by **Value** still compares costs per point. Actual coin varies.
+---
 
-| Writ | Level | Base rep | Maximum pouch | Estimated pouch |
+## Get more Merchant's Favor for your gold
+
+Switch to **Explore → Merchant's Favor** to compare all 30 Waylaid Crates.
+
+- **Cheapest fill first:** Each crate displays the lowest-cost complete bundle with known prices, its total cost, and the cost per Favor in parentheses.
+- **Compare every option:** Click any crate to view its Favor under **Rewards** and every fill option under **Costs**. Alternative bundles appear in gray with their stored Auction House cost so you can spot backups when stock is low.
+- **Search by material:** Filter by crate name or bundle item to see the best use for materials you want to farm or buy.
+- **Smart bundle shopping:** When you click **Shop...** at the Auction House, RepFarmer can favor another fill bundle if you already carry some of its materials.
+
+---
+
+## Spend less time at the Auction House
+
+When **Auctionator** is installed and the Auction House is open, RepFarmer turns your research directly into ready-to-buy shopping lists.
+
+### Shop whole zones at once
+
+Check one or more zone headers on the **Writs** tab (you don't even need to expand them), then click **Shop** beside **Tracking**.
+
+RepFarmer builds a single Auctionator search for **all unfinished profitable writs and their missing supplies** across your selected zones—even if those zones are collapsed or filtered out. Shared materials are combined and items already in your bags are counted only once. A checked, disabled box means you have already finished every profitable writ in that zone.
+
+### Protection against stale prices
+
+After **Shop...** or **Shop** finishes scanning, RepFarmer refreshes its prices. If live listings mean a writ is no longer profitable, RepFarmer automatically trims the temporary Auctionator list down to the writs that still qualify (or clears it if none remain).
+
+### Automatic profession comparisons
+
+Open your character's profession windows once and RepFarmer saves your known recipes per character. It compares crafting whole batches (at minimum yield, using Auctionator's auction and vendor prices) against buying the finished item. When crafting is cheaper, **Shop...** searches for the missing reagents instead.
+
+### Inventory-aware and safe
+
+- Skips items already in your bags and vendor-sold items.
+- Uses exact searches except for **Green Lens** and **Orcish War Leggings**, so variants like *Green Lens of Healing* still match.
+- **Never buys automatically.** You always review live listings and confirm every purchase in Auctionator.
+
+---
+
+## Plan your supplies and deliveries
+
+Once you have writs or crates in your bags (or an active writ quest), switch to **Tracking**. The plan updates automatically as you loot items, collect mail, accept writs, and turn in quests.
+
+1. **Get missing items** — Combines everything you still need after subtracting what is in your bags (bank and mail do not count). Click **Buy...** for a single item, **Buy All** on a section or grouped turn-in, or **Shop missing** to search for every shortage at once. *(In Tracking, **Buy...** searches for the finished item even if crafting it is cheaper.)*
+2. **Fill your Waylaid Crates** — Writs get first claim on carried supplies. Each crate then chooses the cheapest remaining fill, preferring complete bundles you already have on hand. Hover a shortage to see alternative fills.
+3. **Travel** — Groups your turn-ins by zone and customer, ordered nearest first with live distances in yards. Hover any stop for the full list. Sealed crates automatically route to your faction hub: **Marcy Baker** in Redridge Mountains (Alliance) or **Dokimi** in The Barrens (Horde).
+
+> **Tip:** Open sealed writs to reveal their orders. Right-click any writ marked **(accept)** before heading out, and keep the writ item itself in your bags for turn-in.
+
+**Example:** Carrying writs for *Elixir of Lesser Agility*, *Heavy Quiver*, and *Red Woolen Boots* while already holding the elixir and quiver creates one shopping step for the boots and one combined trip to **Ziz Fizziks** in Stonetalon Mountains.
+
+---
+
+## Getting started
+
+1. Install **RepFarmer** (and **Auctionator** for prices and Auction House shopping).
+2. Update your prices in **Auctionator** at the Auction House.
+3. Open each of your character's **profession windows** once so RepFarmer can price your recipes.
+4. Type **`/repfarmer`** or **`/rpf`** in chat to open the window.
+5. Check **Explore** for profitable zones or cheap crates, shop at the Auction House, then follow **Tracking** to turn everything in.
+
+### Quick controls
+
+- **`/repfarmer`** or **`/rpf`** — Toggle the window.
+- **`/rpf explore`** / **`/rpf track`** — Jump straight to a tab.
+- **Click any row** — Expand or collapse its **Costs** and **Rewards** inline.
+- **Refresh** — Re-read Auctionator's stored prices from anywhere.
+- **Drag title bar** to move, **mouse wheel** or **Prev / Next** to scroll, and **Escape** to close.
+
+---
+
+## Understanding prices and rewards
+
+| Term | What it means |
+| --- | --- |
+| **Profit** | Estimated Coin Pouch payout minus the cost of buying the writ and its supplies from scratch (**+** gain, **−** loss). |
+| **Value** | Effective cost per point of reputation (after subtracting the estimated Coin Pouch) or per point of Merchant's Favor. |
+| **Price** | Stored cost of the writ or empty crate itself. |
+| **Fill only** | Partial estimate shown when the writ or empty crate price is unknown—assumes you already own it. |
+| **Remaining cost** | Shown in **Tracking**. Excludes items already in your bags, so an estimated gain in Tracking does not reflect earlier spending. |
+
+### Worked example
+
+Suppose an **Expert** writ costs **30s** and its required supplies cost **1g 20s** (total cost **1g 50s**). With an estimated Coin Pouch reward of **2g**, turning it in earns an estimated **+50s profit** along with **225 reputation**.
+
+### Writ reward estimates
+
+| Writ tier | Level | Base rep | Max Coin Pouch | Estimated pouch (80%) |
 | --- | ---: | ---: | ---: | ---: |
 | Journeyman | 10 | 175 | 1g | 80s |
 | Expert | 20 | 225 | 2g 50s | 2g |
 | Artisan | 35 | 300 | 6g | 4g 80s |
 
-The estimate uses 80% of the maximum. Crates use player-reported Favor amounts of 5, 10, 15 and 20 for gathered goods and twice those amounts for crafted goods from Apprentice through Artisan.
+### Waylaid Crate Favor
 
-Open your character's profession windows to learn recipe costs. RepFarmer saves the recipes per character and compares whole batches at minimum yield against buying the finished item. It uses the first basic reagent option, pricing each material directly from Auctionator's auction and merchant caches. Missing reagent prices exclude that craft. Check the recipe again if you change professions. Estimates cannot guarantee current stock, quantity pricing or availability.
+Crates use player-reported Favor values from Apprentice through Artisan: **5, 10, 15, and 20 Favor** for gathered goods, and **10, 20, 30, and 40 Favor** for crafted goods.
 
-## Tracking
+*All prices come from Auctionator's stored data. Actual Coin Pouch payouts vary, and estimates cannot guarantee live Auction House stock, quantity pricing, or availability.*
 
-Expand a supply, crate or turn-in row to see the remaining costs and rewards for its deliveries. Grouped stops combine the rewards of all their orders. Tracking excludes carried goods from the remaining cost, so an estimated gain here does not account for earlier spending.
+---
 
-At the Auction House, **Buy All** on a section heading or grouped turn-in searches Auctionator for only that group's missing items. It combines quantities across the group and disappears when you have all the supplies. You still choose and confirm purchases in Auctionator.
+## Frequently asked questions
 
-Carry a writ or accept its quest. Bag and quest updates refresh the plan automatically. Sealed writs must be opened to reveal their orders. Right-click each writ marked **(accept)** before delivery. Keep the writ itself for turn-in.
+**Do I need Auctionator?**
+Auctionator is optional, but strongly recommended. Inventory tracking, crate planning, and delivery routes work without it; price estimates and Auction House shopping require Auctionator.
 
-1. **Get missing items** combines quantities after subtracting carried supplies. Bank and mail contents do not count. **Buy...** searches for the missing finished item, even if making it is cheaper. **Shop missing** searches for all shortages together. Review live listings and confirm purchases in Auctionator. Collect purchases from the mailbox.
-2. **Fill your Waylaid Crates** lists the selected bundles and the quantity per crate. Writs have first claim on supplies. Each crate then gets the cheapest known remaining fill, preferring complete bundles on hand. Hover a crate shortage for alternatives.
-3. **Travel** groups deliveries by zone and customer. Zones are ordered by the nearest turn-in, and stops within each zone are nearest first. Distances update as you move. Unmeasurable zones come last, with fully supplied zones first and names breaking ties. Hover a stop for the full list. Supplied counts refer to carried items. Sealed crates go to Marcy Baker in Redridge Mountains or Dokimi in The Barrens.
+**Does RepFarmer scan the Auction House or buy items automatically?**
+No. RepFarmer never starts an Auction House scan and never buys anything on its own. It reads Auctionator's stored data and opens temporary shopping lists so you can review live listings and buy what you want.
 
-For example, carrying the Elixir of Lesser Agility, Heavy Quiver and Red Woolen Boots writs with only the elixir and quiver produces one shopping step for the boots and one trip to Ziz Fizziks in Stonetalon Mountains.
+**Does it work for both Alliance and Horde?**
+Yes. RepFarmer detects your character's faction automatically, showing the right reputation faction (*Azeroth Commerce Authority* or *Durotar Supply and Logistics*) and routing sealed crates to your faction's turn-in hub.
 
-## Data and development
+**Does it know which writs I have already completed?**
+Yes. Completed writs are hidden by default on the **Writs** tab and excluded from zone profit totals and bulk shopping. Use **Show done** if you want to view them.
 
-The catalog contains English game data for Forever. Writ, quest, objective and destination IDs and coordinates were cross-checked using QuestieDB's Forever data. Crate contents and sealed item IDs come from Forever item data in KeepOrToss. Neither addon is required. Shopping uses localized item names from the client where available. The interface and catalog filter are in English.
+**Does Tracking check my bank or mailbox?**
+No—only items currently in your bags are counted. Collect purchases from the mailbox and grab supplies from your bank to update your plan automatically.
 
-See [Blizzard's Forever hotfixes](https://worldofwarcraft.blizzard.com/en-us/news/24315281/wow-forever-hotfixes-december-15-2026) for one-time completions and rewards, [Method's crate guide](https://www.method.gg/wow-forever/how-to-get-waylaid-crates-and-merchants-favor-in-wow-forever) for the faction hubs, and [Auctionator Profiteer](https://www.curseforge.com/wow/addons/auctionator-vendor-sniper-crafting) for the comparison features and reward estimates that inspired this project.
+**Why do some rows show `?` or `Fill only`?**
+A **`?`** means Auctionator does not have a stored price for that item (or one of its reagents) yet. **`Fill only`** means the supply cost is known, but the writ or empty crate itself has no stored price. Run an Auctionator scan and click **Refresh** to fill in missing prices.
 
-Run from the repository root with Lua 5.1 or enter the development shell with `nix develop`.
+**What if I learn new recipes or switch professions?**
+Open your profession window again so RepFarmer updates your saved recipe list for that character.
 
-```sh
-luac -p RepFarmer/*.lua tests/*.lua
-lua tests/run.lua
-```
+**What languages are supported?**
+The RepFarmer interface and catalog filters are in English. Auction House shopping uses localized item names from your WoW client where available.
 
-The tests load the TOC in a mock client. In game, verify the window with and without the Auction House, compare a known recipe after opening a profession, and check that collecting mail and turning in a quest update the route.
+---
+
+## Credits and data sources
+
+- Reward rules and one-time completions follow [Blizzard's WoW Forever hotfixes](https://worldofwarcraft.blizzard.com/en-us/news/24315281/wow-forever-hotfixes-december-15-2026).
+- Faction crate hubs reference [Method's Waylaid Crates & Merchant's Favor guide](https://www.method.gg/wow-forever/how-to-get-waylaid-crates-and-merchants-favor-in-wow-forever).
+- Comparison features and reward estimates were inspired by [Auctionator Profiteer](https://www.curseforge.com/wow/addons/auctionator-vendor-sniper-crafting).
+- Writ, quest, objective, destination IDs, and coordinates were cross-checked with Forever data from **QuestieDB**; crate contents and sealed item IDs come from Forever item data in **KeepOrToss**. Neither addon is required to use RepFarmer.
+
+Interested in local testing or contributing? See [DEVELOPMENT.md](DEVELOPMENT.md).
