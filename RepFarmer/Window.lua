@@ -2,7 +2,8 @@ local _, R = ...
 local frame, controls, filter, summary, status, range, prev, nextPage, shopAll
 local hint, exploreTab, trackTab, writTab, favorTab, sortMenu, doneButton
 local zoneFilter, clearZone
-local openZones = {}
+local openZones, selectedZones = {}, {}
+local shopZones, zoneItems, zoneWrits
 local rows, lines, shopping = {}, {}, {}
 local view, expanded = {}, nil
 local lastPosition, elapsed = nil, 0
@@ -59,7 +60,22 @@ local function addTravelNote(line, entry)
 end
 
 local function explore(state)
-    local list, groups = R.Explore(state, favor, sort, filter:GetText(), hideDone, zoneFilter)
+    local list, groups, zones = R.Explore(state, favor, sort, filter:GetText(), hideDone, zoneFilter)
+    if zones then
+        local selected = {}
+        for zone, info in pairs(zones) do
+            info.complete = info.hasCompleted and #info.available == 0
+            if info.complete then selectedZones[zone] = nil end
+            if selectedZones[zone] then
+                for _, row in ipairs(info.available) do table.insert(selected, row) end
+            end
+        end
+        -- Keep the order stable as proximity sorting moves zones around.
+        table.sort(selected, function(a, b) return a.entry.id < b.entry.id end)
+        -- Reserve bag contents once across every selected zone.
+        zoneItems, zoneWrits = R.ZoneShopping(selected, state)
+        shopZones:SetEnabled(R.CanShop() and #zoneItems > 0 or false)
+    end
     local count = #list .. (favor and " crates" or " writs")
     local metric = favor and "Estimated cost per crate" or "Estimated profit per delivery"
     summary:SetText(zoneFilter and count or count .. "   •   " .. metric)
@@ -104,20 +120,26 @@ local function explore(state)
     for ordinal, row in ipairs(list) do
         local zone = row.entry.zone
         local group = groups and groups[zone]
-        if group and group[1] == row then
-            local items, writs = R.ZoneShopping(group, state)
+        if not group then
+            order(row, ordinal)
+        elseif group[1] == row then
+            local info = zones[zone]
             local open = openZones[zone]
             local tip = { zone, open and "Click to collapse this zone." or "Click to expand this zone.",
-                "Shop All includes only profitable, unfinished writs matching your filters." }
+                info.complete and "All profitable writs in this zone are complete."
+                    or "Check the box to shop for all profitable unfinished writs in this zone." }
             local icon = open and "Minus" or "Plus"
             local title = "|TInterface\\Buttons\\UI-" .. icon .. "Button-Up:16:16|t  " .. zone
-            local header = add(title, nil, #writs .. " / " .. #group .. " profitable", nil, tip, items, true)
-            header.zone, header.ordinal, header.writs = zone, ordinal, writs
+            local profit = "Net profit   " .. R.DeliveryAmount(info.cost, info.coin)
+            local header = add(title, nil, profit, "Total cost   " .. money(info.cost), tip, nil, true)
+            header.zone, header.ordinal, header.complete = zone, ordinal, info.complete
             header.groupSize = #group
             -- A closed header represents the entire group in the footer.
             header.lastOrdinal = ordinal - 1 + (open and 0 or #group)
+            if open then
+                for i, child in ipairs(group) do order(child, ordinal + i - 1) end
+            end
         end
-        if not group or openZones[zone] then order(row, ordinal) end
     end
     if #list == 0 then
         add("No matches", zoneFilter and "Clear the zone filter or change the search text."
@@ -350,7 +372,8 @@ local function renderSummary(row, line)
     row.amount:SetFontObject("GameFontHighlight")
     row.note:SetFontObject("GameFontHighlightSmall")
     local labelWidth = (row.buy:IsShown() and buttonX or amountX) - 2 * margin
-    row.title:SetSize(labelWidth, 18)
+    local indent = line.groupSize and 28 or 0
+    row.title:SetSize(labelWidth - indent, 18)
     local zoneWidth = 0
     if line.zone and not line.heading then
         row.zone.label:SetText(linkColor .. line.zone)
@@ -361,7 +384,7 @@ local function renderSummary(row, line)
     row.detail:SetSize(labelWidth - zoneWidth, 18)
     row.amount:SetSize(amountWidth, 18)
     row.note:SetSize(amountWidth, 18)
-    row.title:SetPoint("TOPLEFT", 10, line.detail and -3 or -13)
+    row.title:SetPoint("TOPLEFT", margin + indent, line.detail and -3 or -13)
     row.detail:SetPoint("TOPLEFT", margin + zoneWidth, -22)
     row.amount:SetPoint("TOPLEFT", amountX, line.note and -3 or -13)
     row.note:SetPoint("TOPLEFT", amountX, -22)
@@ -379,11 +402,16 @@ local function display(delta)
         if GameTooltip:IsOwned(row) or GameTooltip:IsOwned(row.zone) then GameTooltip:Hide() end
         row.line = line
         row.zone:SetShown(line and line.zone ~= nil and not line.heading or false)
+        row.check:SetShown(line and line.groupSize ~= nil or false)
+        if line and line.groupSize then
+            row.check:SetChecked(line.complete or selectedZones[line.zone] or false)
+            row.check:SetEnabled(not line.complete)
+        end
         row:SetShown(line ~= nil)
         if line then
             row.buy:SetShown(canShop and line.buy and #line.buy > 0 or false)
             local bulk = line.heading or line.buyAll
-            row.buy:SetText(tracking and (bulk and "Buy All" or "Buy...") or (bulk and "Shop All" or "Shop..."))
+            row.buy:SetText(tracking and (bulk and "Buy All" or "Buy...") or "Shop...")
             local selected = line.key and line.key == expanded
             -- Bridge the two-pixel gutter only inside the expanded panel.
             local following = view[offset + i + 1]
@@ -449,6 +477,10 @@ function R.Refresh(reset, state)
     state.position = lastPosition
     doneButton:SetShown(not favor)
     doneButton:SetText(hideDone and "Show done" or "Hide done")
+    local writs = not tracking and not favor
+    shopZones:SetShown(writs)
+    summary:SetPoint("TOPLEFT", writs and 303 or 223, -35)
+    summary:SetSize(writs and 350 or 395, 18)
     if tracking then track(state) else explore(state) end
     if not R.HasPrices() then status:SetText(orange .. "Auctionator unavailable. Prices and shopping need Auctionator.")
     elseif R.CanShop() then status:SetText("Shopping opens a search. Review live prices before buying.")
@@ -528,8 +560,9 @@ local function create()
     label(frame, 15, 3, 200):SetText(gold .. "RepFarmer")
     exploreTab = button(frame, "Explore", 14, 32, 98, function() selectTab(false) end)
     trackTab = button(frame, "Tracking", 116, 32, 98, function() selectTab(true) end)
-    summary = label(frame, 223, 35, 395)
-    clearZone = button(frame, "", 310, 32, 232, function() toggleZone(nil) end)
+    shopZones = button(frame, "Shop", 218, 32, 76, function() R.Shop(zoneItems, zoneWrits) end)
+    summary = label(frame, 303, 35, 350)
+    clearZone = button(frame, "", 390, 32, 232, function() toggleZone(nil) end)
     button(frame, "Refresh", 660, 32, 85, function() R.Refresh() end)
     controls = CreateFrame("Frame", nil, frame)
     controls:SetPoint("TOPLEFT", 14, -64)
@@ -566,6 +599,13 @@ local function create()
         row.title = label(row, 10, 3, 430)
         row.detail = label(row, 10, 22, 430, "LEFT", "GameFontHighlightSmall")
         row.zone = zoneLink(row)
+        row.check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
+        row.check:SetPoint("TOPLEFT", 6, -8)
+        row.check:SetSize(28, 28)
+        row.check:SetScript("OnClick", function(self)
+            selectedZones[row.line.zone] = self:GetChecked() or nil
+            R.Refresh()
+        end)
         row.amount = label(row, amountX, 3, amountWidth, "RIGHT")
         row.note = label(row, amountX, 22, amountWidth, "RIGHT", "GameFontHighlightSmall")
         row.buy = button(row, "", buttonX, 10, buttonWidth, function() R.Shop(row.line.buy, row.line.writs) end)
@@ -587,6 +627,7 @@ end
 function R.Toggle(tab)
     if not frame then create() end
     if frame:IsShown() and not tab then frame:Hide() return end
+    if not frame:IsShown() then selectedZones = {} end
     frame:Show()
     selectTab(tab == "track" or (not tab and tracking))
 end

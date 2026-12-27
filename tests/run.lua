@@ -987,7 +987,92 @@ test("writ zones follow their best match and stay contiguous for every sort", fu
 end)
 
 
-test("Shop All prunes only losing writs after results and never expands its selection", function()
+test("Shop combines checked zones, ignores unrelated rows and preserves selection across pages", function()
+    c.prices = { [264016] = 100, [3390] = 100, [264043] = 9000, [7371] = 100,
+        [264019] = 200, [5996] = 200, [264062] = 1000, [3827] = 500 }
+    SlashCmdList.REPFARMER("explore")
+    local shop = c.find("Shop")
+    zoneHeader("Stonetalon Mountains").check:Click()
+    zoneHeader("Wetlands").check:Click()
+    assert(not shop.enabled and not c.search)
+    c.open = true
+    R.Refresh()
+    assert(shop.enabled)
+    c.find("Next"):Click()
+    for _, widget in ipairs(c.frames) do
+        if widget.check and widget:IsVisible() then assert(not widget.check:GetChecked()) end
+    end
+    c.find("Prev"):Click()
+    assert(zoneHeader("Stonetalon Mountains").check:GetChecked() and zoneHeader("Wetlands").check:GetChecked())
+    assert(not zoneHeader("Riverglades").check:GetChecked())
+    local input
+    for _, widget in ipairs(c.frames) do if widget.kind == "EditBox" then input = widget end end
+    input:SetText("Kixxle")
+    input.scripts.OnTextChanged(input)
+    assert(zoneHeader("Wetlands").check:GetChecked() and not c.find("Stonetalon Mountains"))
+    shop:Click()
+    input:SetText("")
+    input.scripts.OnTextChanged(input)
+    assert(c.searches == 1 and #c.search == 4)
+    local expected = { [R.Name(264016)] = true, [R.Name(3390)] = true, [R.Name(264019)] = true, [R.Name(5996)] = true }
+    for _, term in ipairs(c.search) do
+        assert(expected[term.searchString] and term.quantity == 1)
+        expected[term.searchString] = nil
+    end
+    c.prices[3390] = 8500
+    c.shoppingEvent("SearchEnd")
+    c.flush()
+    assert(c.searches == 2 and #c.search == 2 and c.search[1].searchString == R.Name(264019))
+    zoneHeader("Wetlands").check:Click()
+    assert(not shop.enabled)
+    c.find("Tracking"):Click()
+    assert(not shop:IsVisible())
+    c.find("Explore"):Click()
+    c.find("Merchant's Favor"):Click()
+    assert(not shop:IsVisible())
+    c.find("Writs"):Click()
+    SlashCmdList.REPFARMER("")
+end)
+
+test("only zones with profitable completions and no profitable work left are auto-checked", function()
+    c.open = true
+    c.prices = { [264016] = 100, [3390] = 100, [264043] = 9000, [7371] = 100,
+        [264028] = 8000, [3484] = 100, -- Keep a priced, losing Wetlands writ in the visible groups.
+        [264019] = 200, [5996] = 200, [264062] = 30000, [3827] = 500 }
+    c.done[94216] = true
+    SlashCmdList.REPFARMER("explore")
+    if c.find("Hide done") then c.find("Hide done"):Click() end
+    local shop = c.find("Shop")
+    local function check(zone, checked, enabled)
+        local box = zoneHeader(zone).check
+        assert(box:IsVisible() and box:GetChecked() == checked and box.enabled == enabled, zone)
+    end
+    check("Stonetalon Mountains", true, false)
+    check("Wetlands", false, true)
+    check("Riverglades", false, true)
+    assert(not shop.enabled)
+    c.find("Show done"):Click()
+    check("Stonetalon Mountains", true, false)
+    zoneHeader("Wetlands").check:Click()
+    shop:Click()
+    assert(#c.search == 2 and c.search[1].searchString == R.Name(264019))
+    c.prices[264043] = 100
+    c.done[94219] = true
+    R.Refresh()
+    check("Stonetalon Mountains", false, true)
+    check("Wetlands", true, false)
+    assert(not shop.enabled)
+    zoneHeader("Stonetalon Mountains").check:Click()
+    shop:Click()
+    assert(#c.search == 2 and c.search[1].searchString == R.Name(264043))
+    SlashCmdList.REPFARMER("")
+    SlashCmdList.REPFARMER("explore")
+    check("Stonetalon Mountains", false, true)
+    check("Wetlands", true, false)
+    SlashCmdList.REPFARMER("")
+end)
+
+test("Shop prunes only losing writs after results and never expands its selection", function()
     c.prices = { [264016] = 100, [3390] = 100, [264043] = 200, [7371] = 100,
         [264025] = 200, [2865] = 7800, [264034] = 500, [4373] = 10000,
         [264052] = 1, [4313] = 1, [264019] = 600, [5996] = 500 }
@@ -996,8 +1081,14 @@ test("Shop All prunes only losing writs after results and never expands its sele
     SlashCmdList.REPFARMER("explore")
     if c.find("Show done") then c.find("Show done"):Click() end
     local header = zoneHeader("Stonetalon Mountains")
-    assert(header.amount.text:find("2 / 5 profitable") and header.buy:GetText() == "Shop All")
-    header.buy:Click()
+    assert(not header.buy:IsShown() and header.check:IsVisible() and not header.check:GetChecked())
+    local shop = c.find("Shop")
+    assert(shop:GetText() == "Shop" and not shop.enabled and shop.x > c.find("Tracking").x)
+    assert(header.amount.text:find("Net profit") and header.amount.text:find(icons("+1g 55s"), 1, true))
+    assert(header.note.text:find(icons("Total cost   5s"), 1, true))
+    header.check:Click()
+    assert(shop.enabled and header.check:GetChecked() and not visibleRow(264016))
+    shop:Click()
     assert(c.searches == 1 and #c.search == 4 and not c.find("Costs"))
     local function term(index, id)
         assert(c.search[index].searchString == R.Name(id) and c.search[index].isExact)
@@ -1013,12 +1104,20 @@ test("Shop All prunes only losing writs after results and never expands its sele
     assert(not visibleRow(264016))
     zoneHeader("Stonetalon Mountains"):Click()
     checkAmount(264016, "0c (0c / rep)")
+    header = zoneHeader("Stonetalon Mountains")
+    assert(header.note.text:find(icons("Total cost   5s 50c"), 1, true))
+    assert(zoneHeader("Wetlands").line.index == header.line.index + 6)
+    assert(zoneHeader("Stonetalon Mountains").amount.text:find(icons("+1g 54s 50c"), 1, true))
     c.prices[3390] = 100
     c.shoppingEvent("SearchEnd")
     c.flush()
-    assert(c.searches == 2 and zoneHeader("Stonetalon Mountains").amount.text:find("3 / 5 profitable"))
+    header = zoneHeader("Stonetalon Mountains")
+    assert(c.searches == 2 and header.check:GetChecked())
+    assert(header.amount.text:find(icons("+2g 32s 50c"), 1, true))
+    assert(header.note.text:find(icons("Total cost   7s 50c"), 1, true))
     zoneHeader("Stonetalon Mountains"):Click()
     assert(not visibleRow(264016) and not c.find("Stonetalon Mountains   ×"))
+    assert(zoneHeader("Stonetalon Mountains").note.text:find(icons("Total cost   7s 50c"), 1, true))
     assert(zoneHeader("Wetlands"))
     SlashCmdList.REPFARMER("")
 end)
@@ -1041,22 +1140,24 @@ test("individual Shop refreshes the estimate and clears the last losing selectio
     c.flush()
     assert(c.searches == 3 and #c.search == 0)
     assert(not zoneHeader("Riverglades").buy:IsShown())
+    assert(zoneHeader("Riverglades").amount.text:find(icons("0c"), 1, true))
+    assert(zoneHeader("Riverglades").note.text:find(icons("Total cost   0c"), 1, true))
     assert(visibleRow(264062).buy:IsShown())
     SlashCmdList.REPFARMER("")
 end)
 
-test("zone shopping counts shared reagents once and removes only discarded requirements", function()
+test("different zones share carried reagents and release discarded requirements", function()
     c.bags = { [264016] = 1, [2997] = 3 }
-    c.prices = { [264043] = 100, [2997] = 10 }
+    c.prices = { [264019] = 100, [2997] = 10 }
     local recipes = {
         [3390] = { yield = 1, parts = { { id = 2997, count = 2 } } },
-        [7371] = { yield = 1, parts = { { id = 2997, count = 4 } } },
+        [5996] = { yield = 1, parts = { { id = 2997, count = 4 } } },
     }
     local state = R.State()
     state.market = R.Market(recipes)
-    local rows = R.Explore(state, false, "Value", "Ziz Fizziks", true)
+    local rows = R.Explore(state, false, "Value", "", true)
     local items, writs = R.ZoneShopping(rows, state)
-    assert(#writs == 2 and #items == 2 and items[1].id == 264043)
+    assert(#writs == 2 and writs[1].zone ~= writs[2].zone and #items == 2 and items[1].id == 264019)
     assert(items[2].id == 2997 and items[2].count == 3)
     c.prices[264016] = 9000
     state.market = R.Market(recipes)
@@ -1069,14 +1170,15 @@ test("another Auctionator search or closing the AH cancels pending replacements"
     c.prices = { [264016] = 100, [3390] = 100 }
     SlashCmdList.REPFARMER("explore")
     local header = zoneHeader("Stonetalon Mountains")
-    header.buy:Click()
+    header.check:Click()
+    c.find("Shop"):Click()
     c.prices[3390] = 9000
     c.shoppingEvent("SearchEnd")
     c.shoppingEvent("SearchStart")
     c.shoppingEvent("SearchEnd")
     c.flush()
     assert(c.searches == 1)
-    header.buy:Click()
+    c.find("Shop"):Click()
     c.shoppingEvent("SearchEnd")
     c.fire("AUCTION_HOUSE_CLOSED")
     c.flush()

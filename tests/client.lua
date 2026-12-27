@@ -11,6 +11,8 @@ function Widget:GetUnboundedStringWidth()
 end
 function Widget:GetText() return self.text or "" end
 function Widget:SetEnabled(enabled) self.enabled = enabled end
+function Widget:SetChecked(checked) self.checked = checked end
+function Widget:GetChecked() return self.checked end
 function Widget:SetShown(shown) self.shown = shown end
 function Widget:IsShown() return self.shown end
 function Widget:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
@@ -51,6 +53,7 @@ end
 
 function Widget:Click()
     assert(self.enabled and self:IsVisible())
+    if self.kind == "CheckButton" then self.checked = not self.checked end
     self.scripts.OnClick(self)
 end
 

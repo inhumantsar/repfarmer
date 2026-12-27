@@ -70,11 +70,12 @@ local function quoteEntry(state, entry, done, sort)
         row.total = (row.price or 0) + row.fill.cost
         row.rate = (row.total - (row.coin or 0)) / row.reward
     end
+    row.profitable = row.coin and row.total and row.total < row.coin
     return row
 end
 
 function R.Explore(state, favor, sort, filter, hideDone, zone)
-    local rows = {}
+    local rows, zones = {}, {}
     filter = filter:lower()
     for _, entry in ipairs(favor and R.crates or R.writs) do
         local done = entry.quest and state.done(entry.quest) or false
@@ -82,9 +83,28 @@ function R.Explore(state, favor, sort, filter, hideDone, zone)
         local search = entry.name .. " " .. (entry.zone or "") .. " " .. (entry.customer or "")
         if tier then search = search .. " " .. tier.name end
         for _, b in ipairs(entry.bundles or {}) do search = search .. " " .. b[3] end
+        local row = quoteEntry(state, entry, done, sort)
+        -- A checkbox covers the whole zone, including profitable completions
+        -- hidden by Show done or a text filter. Never count them as purchases.
+        if not favor then
+            local info = zones[entry.zone]
+            if not info then
+                info = { cost = 0, coin = 0, available = {} }
+                zones[entry.zone] = info
+            end
+            if row.profitable then
+                if done then
+                    info.hasCompleted = true
+                else
+                    info.cost = info.cost + row.total
+                    info.coin = info.coin + row.coin
+                    table.insert(info.available, row)
+                end
+            end
+        end
         if (not zone or entry.zone == zone) and not (hideDone and done)
             and search:lower():find(filter, 1, true) then
-            rows[#rows + 1] = quoteEntry(state, entry, done, sort)
+            rows[#rows + 1] = row
         end
     end
     table.sort(rows, function(a, b)
@@ -118,7 +138,7 @@ function R.Explore(state, favor, sort, filter, hideDone, zone)
             rows[i] = row
         end
     end
-    return rows, byZone
+    return rows, byZone, zones
 end
 
 -- Keep first-seen order for both cost breakdowns and Auctionator searches.
@@ -161,7 +181,7 @@ function R.ShoppingList(row, state, reserved)
 end
 
 function R.Profitable(row)
-    return not row.done and row.coin and row.total and row.total < row.coin
+    return not row.done and row.profitable
 end
 
 function R.ZoneShopping(rows, state)
