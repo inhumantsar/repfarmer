@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add a minimap button to open and close RepFarmer.
+
 ## [0.1.1] - 2026-12-27
 
 - Adopt GitHub Actions validation and release workflow with version and changelog checks.

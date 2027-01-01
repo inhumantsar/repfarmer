@@ -144,6 +144,14 @@ test("tracking works without Auctionator and never searches while closed", funct
     assert(not c.search)
 end)
 
+test("minimap button opens and closes the RepFarmer window", function()
+    assert(RepFarmerMinimapButton.parent == Minimap)
+    RepFarmerMinimapButton:Click()
+    assert(RepFarmerFrame:IsShown())
+    RepFarmerMinimapButton:Click()
+    assert(not RepFarmerFrame:IsShown())
+end)
+
 test("window actions, live bag updates and AH handoff", function()
     three()
     SlashCmdList.REPFARMER("track")

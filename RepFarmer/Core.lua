@@ -82,6 +82,30 @@ events:SetScript("OnEvent", function(self, event, name)
     end
 end)
 
+local minimapButton = CreateFrame("Button", "RepFarmerMinimapButton", Minimap)
+minimapButton:SetSize(32, 32)
+minimapButton:SetPoint("CENTER", Minimap, "BOTTOMLEFT", 22, 22)
+minimapButton:SetFrameStrata("MEDIUM")
+minimapButton:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
+local icon = minimapButton:CreateTexture(nil, "ARTWORK")
+icon:SetSize(20, 20)
+icon:SetPoint("CENTER")
+icon:SetTexture("Interface\\Icons\\INV_Scroll_03")
+local border = minimapButton:CreateTexture(nil, "OVERLAY")
+border:SetSize(54, 54)
+border:SetPoint("TOPLEFT")
+border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+
+minimapButton:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetText("RepFarmer")
+    GameTooltip:AddLine("Click to open or close the window.")
+    GameTooltip:Show()
+end)
+minimapButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+minimapButton:SetScript("OnClick", function() R.Toggle() end)
+
 SLASH_REPFARMER1 = "/repfarmer"
 SLASH_REPFARMER2 = "/rpf"
 SlashCmdList.REPFARMER = function(message)

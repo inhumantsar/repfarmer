@@ -59,6 +59,7 @@ end
 
 for _, key in ipairs({
     "SetJustifyH", "SetWordWrap", "SetColorTexture", "SetAllPoints",
+    "SetTexture", "SetHighlightTexture", "SetFrameStrata",
     "SetToplevel", "SetMovable", "SetClampedToScreen", "EnableMouse", "RegisterForDrag",
     "StartMoving", "StopMovingOrSizing", "EnableMouseWheel", "SetAutoFocus", "ClearFocus",
 }) do Widget[key] = function() end end
@@ -97,6 +98,7 @@ function client.reset()
 end
 client.reset()
 UIParent, UISpecialFrames, SlashCmdList = CreateFrame("Frame"), {}, {}
+Minimap = CreateFrame("Frame", nil, UIParent)
 GameTooltip = { IsOwned = function() return false end }
 C_Timer = { After = function(_, callback) table.insert(client.timers, callback) end }
 C_Item = {

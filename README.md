@@ -93,12 +93,12 @@ Once you have writs or crates in your bags (or an active writ quest), switch to 
 1. Install **RepFarmer** (and **Auctionator** for prices and Auction House shopping).
 2. Update your prices in **Auctionator** at the Auction House.
 3. Open each of your character's **profession windows** once so RepFarmer can price your recipes.
-4. Type **`/repfarmer`** or **`/rpf`** in chat to open the window.
+4. Click the **scroll icon** on the minimap or type **`/repfarmer`** or **`/rpf`** in chat to open RepFarmer.
 5. Check **Explore** for profitable zones or cheap crates, shop at the Auction House, then follow **Tracking** to turn everything in.
 
 ### Quick controls
 
-- **`/repfarmer`** or **`/rpf`** — Toggle the window.
+- **Minimap scroll icon**, **`/repfarmer`**, or **`/rpf`** — Open or close the window.
 - **`/rpf explore`** / **`/rpf track`** — Jump straight to a tab.
 - **Click any row** — Expand or collapse its **Costs** and **Rewards** inline.
 - **Refresh** — Re-read Auctionator's stored prices from anywhere.
