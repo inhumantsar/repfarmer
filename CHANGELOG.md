@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2027-01-01
+
 - Add a minimap button to open and close RepFarmer.
 
 ## [0.1.1] - 2026-12-27
